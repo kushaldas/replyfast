@@ -266,4 +266,4 @@ Demonstrates:
 
 ## License
 
-BSD-2-Clause
+AGPL-3.0-or-later

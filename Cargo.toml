@@ -1,10 +1,10 @@
 [package]
 name = "replyfast"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 description = "Signal messaging library for Python using Presage"
 authors = ["Kushal Das <mail@kushaldas.in>"]
-license = "BSD-2-Clause"
+license = "AGPL-3.0-or-later"
 repository = "https://github.com/kushaldas/replyfast"
 keywords = ["signal", "messaging", "presage", "python"]
 
