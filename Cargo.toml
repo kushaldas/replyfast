@@ -1,6 +1,6 @@
 [package]
 name = "replyfast"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Signal messaging library for Python using Presage"
 authors = ["Kushal Das <mail@kushaldas.in>"]
