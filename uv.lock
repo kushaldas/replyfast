@@ -2,10 +2,6 @@ version = 1
 revision = 3
 requires-python = ">=3.10"
 
-[options]
-exclude-newer = "2026-08-11T08:51:32.6470659Z"
-exclude-newer-span = "P3D"
-
 [[package]]
 name = "colorama"
 version = "0.4.6"

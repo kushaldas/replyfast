@@ -19,7 +19,7 @@ jobs:
   linux-x86_64:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
 
       - uses: actions/setup-python@v6
         with:
@@ -33,7 +33,9 @@ jobs:
           sccache: 'true'
           manylinux: auto
           before-script-linux: |
-            yum install -y openssl-devel
+            # OpenSSL is vendored and built from source (see libsqlite3-sys in
+            # Cargo.toml), so perl is what the build needs here, not openssl-devel.
+            yum install -y perl-core
             curl -LO https://github.com/protocolbuffers/protobuf/releases/download/v29.3/protoc-29.3-linux-x86_64.zip
             python3 -m zipfile -e protoc-29.3-linux-x86_64.zip /usr/local
             chmod +x /usr/local/bin/protoc
@@ -62,7 +64,9 @@ jobs:
           sccache: 'true'
           manylinux: auto
           before-script-linux: |
-            yum install -y openssl-devel
+            # OpenSSL is vendored and built from source (see libsqlite3-sys in
+            # Cargo.toml), so perl is what the build needs here, not openssl-devel.
+            yum install -y perl-core
             curl -LO https://github.com/protocolbuffers/protobuf/releases/download/v29.3/protoc-29.3-linux-aarch_64.zip
             python3 -m zipfile -e protoc-29.3-linux-aarch_64.zip /usr/local
             chmod +x /usr/local/bin/protoc

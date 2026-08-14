@@ -24,6 +24,14 @@ uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 signal-hook = "0.3"
 
+# Not used directly: this exists purely to turn on `vendored-openssl` for the
+# copy of libsqlite3-sys that presage-store-sqlite pulls in. The bundled
+# SQLCipher calls the OpenSSL 3.0 EVP_MAC/OSSL_PARAM APIs unconditionally, so
+# linking the system libcrypto fails on older build images (manylinux2014 ships
+# OpenSSL 1.0.2). Vendoring also keeps libcrypto out of the wheel's external
+# dependencies, which the manylinux policy does not allow.
+libsqlite3-sys = { version = "0.36", features = ["bundled-sqlcipher-vendored-openssl"] }
+
 [dependencies.pyo3]
 version = "0.29"
 features = ["abi3-py310", "extension-module"]
