@@ -1,6 +1,6 @@
 [project]
 name = "replyfast"
-version = "0.3.0"
+version = "0.4.0"
 description = "Signal messaging library for Python using Presage (Rust)"
 readme = "README.md"
 authors = [
@@ -10,7 +10,7 @@ requires-python = ">=3.10"
 license = { file = "LICENSE" }
 keywords = ["signal", "messaging", "presage", "encryption", "privacy"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Programming Language :: Rust",
     "Programming Language :: Python :: 3",
@@ -29,19 +29,19 @@ Source = "https://github.com/kushaldas/replyfast"
 
 [project.optional-dependencies]
 qrcode = [
-    "qrcode>=7.0.0",
+    "qrcode>=8.2",
 ]
 scheduler = [
-    "croniter>=2.0.0",
+    "croniter>=6.2.4",
 ]
 all = [
-    "qrcode>=7.0.0",
-    "croniter>=2.0.0",
+    "qrcode>=8.2",
+    "croniter>=6.2.4",
 ]
 dev = [
-    "maturin>=1.0.0",
-    "ruff",
-    "croniter>=2.0.0",
+    "maturin>=1.14.1",
+    "ruff==0.16.2",
+    "croniter>=6.2.4",
 ]
 
 [build-system]

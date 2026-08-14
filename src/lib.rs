@@ -16,7 +16,7 @@ use tokio::sync::mpsc;
 
 use presage::libsignal_service::configuration::SignalServers;
 use presage::libsignal_service::content::{Content, ContentBody, DataMessage};
-use presage::libsignal_service::prelude::Uuid;
+use presage::libsignal_service::prelude::{ServiceError, Uuid};
 use presage::libsignal_service::protocol::ServiceId;
 use presage::model::contacts::Contact as PresageContact;
 use presage::model::groups::Group as PresageGroup;
@@ -35,7 +35,7 @@ fn init_tracing() {
 }
 
 /// A received message from Signal
-#[pyclass]
+#[pyclass(from_py_object)]
 #[derive(Clone)]
 pub struct Message {
     #[pyo3(get)]
@@ -65,7 +65,7 @@ impl Message {
 }
 
 /// A Signal contact
-#[pyclass]
+#[pyclass(from_py_object)]
 #[derive(Clone)]
 pub struct Contact {
     #[pyo3(get)]
@@ -87,7 +87,7 @@ impl Contact {
 }
 
 /// A Signal group
-#[pyclass]
+#[pyclass(from_py_object)]
 #[derive(Clone)]
 pub struct Group {
     #[pyo3(get)]
@@ -109,7 +109,7 @@ impl Group {
 }
 
 /// Account information
-#[pyclass]
+#[pyclass(from_py_object)]
 #[derive(Clone)]
 pub struct AccountInfo {
     #[pyo3(get)]
@@ -133,7 +133,8 @@ impl AccountInfo {
 /// Convert Content to our Message type
 fn content_to_message(content: &Content) -> Option<Message> {
     let sender = content.metadata.sender.raw_uuid().to_string();
-    let timestamp = content.metadata.timestamp;
+    // Presage exposes metadata timestamps as `DateTime<Utc>`; Python sees epoch millis.
+    let timestamp = content.metadata.timestamp.timestamp_millis() as u64;
 
     match &content.body {
         ContentBody::DataMessage(dm) => {
@@ -196,6 +197,46 @@ fn content_to_message(content: &Content) -> Option<Message> {
     }
 }
 
+/// Format an error together with its full `source()` chain.
+///
+/// Several errors in the presage/libsignal stack carry no detail in their own
+/// `Display` (e.g. reqwest-websocket's handshake error renders as just
+/// "websocket upgrade failed"); the HTTP status or header mismatch that
+/// actually explains the failure only shows up in the nested sources.
+fn error_chain(err: &dyn std::error::Error) -> String {
+    // Several errors in this stack already interpolate their source into their
+    // own `Display`, so only append a cause that isn't already spelled out.
+    fn append(out: &mut String, cause: &str) {
+        if !out.ends_with(cause) {
+            out.push_str(": ");
+            out.push_str(cause);
+        }
+    }
+
+    let mut out = err.to_string();
+    let mut source = err.source();
+    while let Some(cause) = source {
+        append(&mut out, &cause.to_string());
+
+        // `ServiceError::WsError` holds the underlying reqwest-websocket error
+        // without a `#[source]` attribute, which severs the chain exactly where
+        // the useful detail lives: the handshake error renders as a bare
+        // "websocket upgrade failed" while the HTTP status (401/403 for stale
+        // credentials) sits one level below. Reach into it explicitly.
+        if let Some(ServiceError::WsError(ws)) = cause.downcast_ref::<ServiceError>() {
+            let mut ws_source = std::error::Error::source(&**ws);
+            while let Some(ws_cause) = ws_source {
+                append(&mut out, &ws_cause.to_string());
+                ws_source = ws_cause.source();
+            }
+            return out;
+        }
+
+        source = cause.source();
+    }
+    out
+}
+
 /// Helper to run async code that may not be Send
 fn run_local_async<F, T>(fut: F) -> Result<T, String>
 where
@@ -219,11 +260,11 @@ fn send_message_in_thread(
         run_local_async(async move {
             let store = SqliteStore::open(&db_path, OnNewIdentity::Trust)
                 .await
-                .map_err(|e| format!("Failed to open store: {e}"))?;
+                .map_err(|e| format!("Failed to open store: {}", error_chain(&e)))?;
 
             let mut manager = Manager::load_registered(store)
                 .await
-                .map_err(|e| format!("Not registered: {e}"))?;
+                .map_err(|e| format!("Not registered: {}", error_chain(&e)))?;
 
             let recipient_uuid: Uuid = recipient
                 .parse()
@@ -246,7 +287,7 @@ fn send_message_in_thread(
             manager
                 .send_message(service_id, content_body, timestamp)
                 .await
-                .map_err(|e| format!("Failed to send: {e}"))?;
+                .map_err(|e| format!("Failed to send: {}", error_chain(&e)))?;
 
             Ok(())
         })
@@ -336,7 +377,7 @@ impl SignalClient {
             run_local_async(async move {
                 let store = SqliteStore::open(&db_path, OnNewIdentity::Trust)
                     .await
-                    .map_err(|e| format!("Failed to open store: {e}"))?;
+                    .map_err(|e| format!("Failed to open store: {}", error_chain(&e)))?;
 
                 let (provisioning_link_tx, provisioning_link_rx) = oneshot::channel();
 
@@ -364,7 +405,7 @@ impl SignalClient {
                 )
                 .await;
 
-                link_result.map_err(|e| format!("Linking failed: {e}"))?;
+                link_result.map_err(|e| format!("Linking failed: {}", error_chain(&e)))?;
                 Ok(())
             })
         })
@@ -438,11 +479,11 @@ impl SignalClient {
             run_local_async(async move {
                 let store = SqliteStore::open(&db_path, OnNewIdentity::Trust)
                     .await
-                    .map_err(|e| format!("Failed to open store: {e}"))?;
+                    .map_err(|e| format!("Failed to open store: {}", error_chain(&e)))?;
 
                 let mut manager = Manager::load_registered(store)
                     .await
-                    .map_err(|e| format!("Not registered: {e}"))?;
+                    .map_err(|e| format!("Not registered: {}", error_chain(&e)))?;
 
                 // Decode group master key
                 let master_key_bytes = BASE64
@@ -471,7 +512,7 @@ impl SignalClient {
                 manager
                     .send_message_to_group(&master_key, content_body, timestamp)
                     .await
-                    .map_err(|e| format!("Failed to send: {e}"))?;
+                    .map_err(|e| format!("Failed to send: {}", error_chain(&e)))?;
 
                 Ok(())
             })
@@ -510,11 +551,11 @@ impl SignalClient {
             let result = run_local_async(async move {
                 let store = SqliteStore::open(&db_path, OnNewIdentity::Trust)
                     .await
-                    .map_err(|e| format!("Failed to open store: {e}"))?;
+                    .map_err(|e| format!("Failed to open store: {}", error_chain(&e)))?;
 
                 let mut manager = Manager::load_registered(store)
                     .await
-                    .map_err(|e| format!("Not registered: {e}"))?;
+                    .map_err(|e| format!("Not registered: {}", error_chain(&e)))?;
 
                 // Create channel for outgoing messages
                 let (tx, mut rx) = mpsc::unbounded_channel::<OutgoingMessage>();
@@ -537,7 +578,7 @@ impl SignalClient {
                 let messages = manager
                     .receive_messages()
                     .await
-                    .map_err(|e| format!("Failed to receive: {e}"))?;
+                    .map_err(|e| format!("Failed to receive: {}", error_chain(&e)))?;
                 pin_mut!(messages);
                 tracing::debug!("Background: receive stream ready");
 
@@ -573,7 +614,7 @@ impl SignalClient {
                                                     .send_message_to_group(&master_key, content_body, timestamp)
                                                     .await
                                                 {
-                                                    tracing::error!("Group message error: {e}");
+                                                    tracing::error!("Group message error: {}", error_chain(&e));
                                                 }
                                             }
                                         }
@@ -583,7 +624,7 @@ impl SignalClient {
                                             .send_message(service_id, content_body, timestamp)
                                             .await
                                         {
-                                            tracing::error!("Message error: {e}");
+                                            tracing::error!("Message error: {}", error_chain(&e));
                                         }
                                     }
                                 }
@@ -613,6 +654,13 @@ impl SignalClient {
                                 }
                                 Some(Received::Contacts) => {
                                     // Skip contacts sync
+                                }
+                                Some(Received::DecryptionError(service_id)) => {
+                                    // A session reset with this contact may be needed.
+                                    tracing::warn!(
+                                        "Failed to decrypt a message from {}",
+                                        service_id.service_id_string()
+                                    );
                                 }
                                 Some(Received::Content(content)) => {
                                     if let Some(msg) = content_to_message(&content) {
@@ -736,11 +784,11 @@ impl SignalClient {
             run_local_async(async move {
                 let store = SqliteStore::open(&db_path, OnNewIdentity::Trust)
                     .await
-                    .map_err(|e| format!("Failed to open store: {e}"))?;
+                    .map_err(|e| format!("Failed to open store: {}", error_chain(&e)))?;
 
                 let manager = Manager::load_registered(store)
                     .await
-                    .map_err(|e| format!("Not registered: {e}"))?;
+                    .map_err(|e| format!("Not registered: {}", error_chain(&e)))?;
 
                 // Get contacts from store
                 let contacts_iter = manager
@@ -772,11 +820,11 @@ impl SignalClient {
             run_local_async(async move {
                 let store = SqliteStore::open(&db_path, OnNewIdentity::Trust)
                     .await
-                    .map_err(|e| format!("Failed to open store: {e}"))?;
+                    .map_err(|e| format!("Failed to open store: {}", error_chain(&e)))?;
 
                 let manager = Manager::load_registered(store)
                     .await
-                    .map_err(|e| format!("Not registered: {e}"))?;
+                    .map_err(|e| format!("Not registered: {}", error_chain(&e)))?;
 
                 // Get groups from store
                 let groups_iter = manager
@@ -819,11 +867,11 @@ impl SignalClient {
             run_local_async(async move {
                 let store = SqliteStore::open(&db_path, OnNewIdentity::Trust)
                     .await
-                    .map_err(|e| format!("Failed to open store: {e}"))?;
+                    .map_err(|e| format!("Failed to open store: {}", error_chain(&e)))?;
 
                 let manager = Manager::load_registered(store)
                     .await
-                    .map_err(|e| format!("Not registered: {e}"))?;
+                    .map_err(|e| format!("Not registered: {}", error_chain(&e)))?;
 
                 let contacts_iter = manager
                     .store()
@@ -875,11 +923,11 @@ impl SignalClient {
             run_local_async(async move {
                 let store = SqliteStore::open(&db_path, OnNewIdentity::Trust)
                     .await
-                    .map_err(|e| format!("Failed to open store: {e}"))?;
+                    .map_err(|e| format!("Failed to open store: {}", error_chain(&e)))?;
 
                 let manager = Manager::load_registered(store)
                     .await
-                    .map_err(|e| format!("Not registered: {e}"))?;
+                    .map_err(|e| format!("Not registered: {}", error_chain(&e)))?;
 
                 let contacts_iter = manager
                     .store()
@@ -933,11 +981,11 @@ impl SignalClient {
             run_local_async(async move {
                 let store = SqliteStore::open(&db_path, OnNewIdentity::Trust)
                     .await
-                    .map_err(|e| format!("Failed to open store: {e}"))?;
+                    .map_err(|e| format!("Failed to open store: {}", error_chain(&e)))?;
 
                 let manager = Manager::load_registered(store)
                     .await
-                    .map_err(|e| format!("Not registered: {e}"))?;
+                    .map_err(|e| format!("Not registered: {}", error_chain(&e)))?;
 
                 let data = manager.registration_data();
 
