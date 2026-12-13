@@ -235,7 +235,8 @@ where
         .build()
         .map_err(|e| format!("Failed to create runtime: {e}"))?;
 
-    rt.block_on(fut)
+    // Presage uses spawn_local for delivery receipts and device sync.
+    tokio::task::LocalSet::new().block_on(&rt, fut)
 }
 
 /// Send a message using a separate thread (to avoid nested runtime issues)
@@ -998,6 +999,19 @@ mod tests {
     use super::*;
     use presage::libsignal_service::content::{GroupContextV2, Metadata};
     use std::time::Duration;
+
+    #[test]
+    fn runtime_drives_presage_local_tasks() {
+        run_local_async(async {
+            // Presage spawns local tasks while polling the receive stream.
+            tokio::task::spawn_local(async {
+                tokio::task::yield_now().await;
+            })
+            .await
+            .map_err(|err| err.to_string())
+        })
+        .unwrap();
+    }
 
     fn content(body: ContentBody) -> Content {
         let sender = ServiceId::Aci(Uuid::nil().into());
