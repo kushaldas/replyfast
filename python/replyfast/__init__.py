@@ -29,24 +29,24 @@ Example usage:
 """
 
 from replyfast._replyfast import (
-    SignalClient,
-    Message,
+    AccountInfo,
     Contact,
     Group,
-    AccountInfo,
+    Message,
+    SignalClient,
 )
-from replyfast.scheduler import Scheduler, ScheduledJob, schedule, get_scheduler
+from replyfast.scheduler import ScheduledJob, Scheduler, get_scheduler, schedule
 
 __all__ = [
-    "SignalClient",
-    "Message",
+    "AccountInfo",
     "Contact",
     "Group",
-    "AccountInfo",
-    "Scheduler",
+    "Message",
     "ScheduledJob",
-    "schedule",
+    "Scheduler",
+    "SignalClient",
     "get_scheduler",
+    "schedule",
 ]
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"

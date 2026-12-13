@@ -28,6 +28,7 @@ def run_command(cmd: str) -> str:
         result = subprocess.run(
             cmd,
             shell=True,
+            check=False,
             capture_output=True,
             text=True,
             timeout=30,
@@ -35,7 +36,7 @@ def run_command(cmd: str) -> str:
         return result.stdout or result.stderr
     except subprocess.TimeoutExpired:
         return f"Command timed out: {cmd}"
-    except Exception as e:
+    except (OSError, UnicodeError) as e:
         return f"Error running command: {e}"
 
 
@@ -50,7 +51,7 @@ def send_disk_usage(client: SignalClient):
         message = f"[Disk Usage]\n```\n{output}```"
         client.send_message_sync(DEMO_RECIPIENT, message)
         logger.info("Sent disk usage report")
-    except Exception as e:
+    except RuntimeError as e:
         logger.error(f"Failed to send disk usage: {e}")
 
 
@@ -65,7 +66,7 @@ def send_memory_usage(client: SignalClient):
         message = f"[Memory Usage]\n```\n{output}```"
         client.send_message_sync(DEMO_RECIPIENT, message)
         logger.info("Sent memory usage report")
-    except Exception as e:
+    except RuntimeError as e:
         logger.error(f"Failed to send memory usage: {e}")
 
 
@@ -169,7 +170,7 @@ def main():
             break
         except KeyboardInterrupt:
             break
-        except Exception as e:
+        except RuntimeError as e:
             logger.error(f"Connection error: {e}")
             logger.info(f"Reconnecting in {reconnect_delay} seconds...")
             time.sleep(reconnect_delay)

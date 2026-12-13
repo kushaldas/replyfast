@@ -15,7 +15,9 @@ use pyo3::types::PyAny;
 use tokio::sync::mpsc;
 
 use presage::libsignal_service::configuration::SignalServers;
-use presage::libsignal_service::content::{Content, ContentBody, DataMessage};
+use presage::libsignal_service::content::{
+    sync_message, Content, ContentBody, DataMessage, SyncMessage,
+};
 use presage::libsignal_service::prelude::{ServiceError, Uuid};
 use presage::libsignal_service::protocol::ServiceId;
 use presage::model::contacts::Contact as PresageContact;
@@ -133,11 +135,18 @@ impl AccountInfo {
 /// Convert Content to our Message type
 fn content_to_message(content: &Content) -> Option<Message> {
     let sender = content.metadata.sender.raw_uuid().to_string();
-    // Presage exposes metadata timestamps as `DateTime<Utc>`; Python sees epoch millis.
-    let timestamp = content.metadata.timestamp.timestamp_millis() as u64;
+    // Keep the sender's timestamp in epoch milliseconds, even on delayed delivery.
+    let timestamp = content.metadata.client_timestamp.timestamp_millis() as u64;
 
     match &content.body {
-        ContentBody::DataMessage(dm) => {
+        ContentBody::DataMessage(dm)
+        | ContentBody::SynchronizeMessage(SyncMessage {
+            content:
+                Some(sync_message::Content::Sent(sync_message::Sent {
+                    message: Some(dm), ..
+                })),
+            ..
+        }) => {
             let group_id = dm
                 .group_v2
                 .as_ref()
@@ -153,27 +162,6 @@ fn content_to_message(content: &Content) -> Option<Message> {
                 is_typing_indicator: false,
                 is_queue_empty: false,
             })
-        }
-        ContentBody::SynchronizeMessage(sync) => {
-            if let Some(sent) = &sync.sent {
-                if let Some(dm) = &sent.message {
-                    let group_id = dm
-                        .group_v2
-                        .as_ref()
-                        .and_then(|g| g.master_key.as_ref())
-                        .map(|k| BASE64.encode(k));
-                    return Some(Message {
-                        sender,
-                        body: dm.body.clone(),
-                        timestamp,
-                        group_id,
-                        is_read_receipt: false,
-                        is_typing_indicator: false,
-                        is_queue_empty: false,
-                    });
-                }
-            }
-            None
         }
         ContentBody::ReceiptMessage(_) => Some(Message {
             sender,
@@ -348,12 +336,9 @@ impl SignalClient {
                 Err(_) => return Ok(false),
             };
 
-            match Manager::load_registered(store).await {
-                Ok(_) => Ok(true),
-                Err(_) => Ok(false),
-            }
+            Ok(Manager::load_registered(store).await.is_ok())
         })
-        .map_err(|e| PyRuntimeError::new_err(e))
+        .map_err(PyRuntimeError::new_err)
     }
 
     /// Link as a secondary device (sync, blocking)
@@ -409,7 +394,7 @@ impl SignalClient {
                 Ok(())
             })
         })
-        .map_err(|e| PyRuntimeError::new_err(e))
+        .map_err(PyRuntimeError::new_err)
     }
 
     /// Send a message to a recipient (sync, blocking)
@@ -440,7 +425,7 @@ impl SignalClient {
         let recipient = recipient.to_string();
         let message = message.to_string();
 
-        send_message_in_thread(db_path, recipient, message).map_err(|e| PyRuntimeError::new_err(e))
+        send_message_in_thread(db_path, recipient, message).map_err(PyRuntimeError::new_err)
     }
 
     /// Send a message to a group (sync, blocking)
@@ -517,7 +502,7 @@ impl SignalClient {
                 Ok(())
             })
         })
-        .map_err(|e| PyRuntimeError::new_err(e))
+        .map_err(PyRuntimeError::new_err)
     }
 
     /// Receive messages (sync, blocking)
@@ -651,9 +636,6 @@ impl SignalClient {
                                     if msg_tx.send(msg).is_err() {
                                         break;
                                     }
-                                }
-                                Some(Received::Contacts) => {
-                                    // Skip contacts sync
                                 }
                                 Some(Received::DecryptionError(service_id)) => {
                                     // A session reset with this contact may be needed.
@@ -809,7 +791,7 @@ impl SignalClient {
                 Ok(contacts)
             })
         })
-        .map_err(|e| PyRuntimeError::new_err(e))
+        .map_err(PyRuntimeError::new_err)
     }
 
     /// Get groups (sync)
@@ -836,7 +818,7 @@ impl SignalClient {
                 let groups: Vec<Group> = groups_iter
                     .filter_map(|g: Result<([u8; 32], PresageGroup), _>| g.ok())
                     .map(|(key, group)| Group {
-                        id: BASE64.encode(&key),
+                        id: BASE64.encode(key),
                         title: group.title,
                         members: group
                             .members
@@ -849,7 +831,7 @@ impl SignalClient {
                 Ok(groups)
             })
         })
-        .map_err(|e| PyRuntimeError::new_err(e))
+        .map_err(PyRuntimeError::new_err)
     }
 
     /// Find a contact by phone number (from local synced contacts)
@@ -905,7 +887,7 @@ impl SignalClient {
                 Ok(None)
             })
         })
-        .map_err(|e| PyRuntimeError::new_err(e))
+        .map_err(PyRuntimeError::new_err)
     }
 
     /// Find contacts by name (from local synced contacts)
@@ -948,7 +930,7 @@ impl SignalClient {
                 Ok(matches)
             })
         })
-        .map_err(|e| PyRuntimeError::new_err(e))
+        .map_err(PyRuntimeError::new_err)
     }
 
     /// Stop the receive loop
@@ -996,7 +978,7 @@ impl SignalClient {
                 })
             })
         })
-        .map_err(|e| PyRuntimeError::new_err(e))
+        .map_err(PyRuntimeError::new_err)
     }
 }
 
@@ -1009,4 +991,64 @@ fn _replyfast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Group>()?;
     m.add_class::<AccountInfo>()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use presage::libsignal_service::content::{GroupContextV2, Metadata};
+    use std::time::Duration;
+
+    fn content(body: ContentBody) -> Content {
+        let sender = ServiceId::Aci(Uuid::nil().into());
+        Content::from_body(
+            body,
+            Metadata {
+                sender,
+                destination: sender,
+                sender_device: 1u8.try_into().unwrap(),
+                pni_verified: None,
+                client_timestamp: (UNIX_EPOCH + Duration::from_millis(1234)).into(),
+                server_timestamp: (UNIX_EPOCH + Duration::from_millis(5678)).into(),
+                needs_receipt: false,
+                unidentified_sender: false,
+                was_plaintext: false,
+                server_guid: None,
+            },
+        )
+    }
+
+    #[test]
+    fn direct_and_synced_messages_keep_client_time_and_group_key() {
+        let data = DataMessage {
+            body: Some("hello".into()),
+            group_v2: Some(GroupContextV2 {
+                master_key: Some(vec![0; 32]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let sent = sync_message::Sent {
+            message: Some(data.clone()),
+            ..Default::default()
+        };
+        for body in [
+            ContentBody::DataMessage(data),
+            ContentBody::SynchronizeMessage(sent.into()),
+        ] {
+            let msg = content_to_message(&content(body)).unwrap();
+            assert_eq!(msg.timestamp, 1234);
+            assert_eq!(msg.body.as_deref(), Some("hello"));
+            assert_eq!(
+                msg.group_id.as_deref(),
+                Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+            );
+        }
+    }
+
+    #[test]
+    fn sync_without_message_is_ignored() {
+        let body = ContentBody::SynchronizeMessage(SyncMessage::default());
+        assert!(content_to_message(&content(body)).is_none());
+    }
 }

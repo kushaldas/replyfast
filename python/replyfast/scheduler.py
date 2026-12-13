@@ -35,8 +35,8 @@ Example usage:
 
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Callable, Optional
 
 try:
     from croniter import croniter
@@ -52,8 +52,8 @@ class ScheduledJob:
         cron_expr: str,
         func: Callable,
         args: tuple = (),
-        kwargs: Optional[dict] = None,
-        name: Optional[str] = None,
+        kwargs: dict | None = None,
+        name: str | None = None,
     ):
         if croniter is None:
             raise ImportError(
@@ -68,7 +68,7 @@ class ScheduledJob:
         self.name = name or func.__name__
         self._cron = croniter(cron_expr, datetime.now())
         self.next_run: datetime = self._cron.get_next(datetime)
-        self.last_run: Optional[datetime] = None
+        self.last_run: datetime | None = None
         self.run_count = 0
         self.enabled = True
 
@@ -87,7 +87,7 @@ class ScheduledJob:
             self.func(*self.args, **self.kwargs)
             self.last_run = datetime.now()
             self.run_count += 1
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - isolate user callbacks
             print(f"[Scheduler] Error in job '{self.name}': {e}")
         finally:
             self.update_next_run()
@@ -123,7 +123,7 @@ class Scheduler:
         self.jobs: list[ScheduledJob] = []
         self.check_interval = check_interval
         self._running = False
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
 
     def register(
@@ -131,8 +131,8 @@ class Scheduler:
         cron_expr: str,
         func: Callable,
         args: tuple = (),
-        kwargs: Optional[dict] = None,
-        name: Optional[str] = None,
+        kwargs: dict | None = None,
+        name: str | None = None,
     ) -> ScheduledJob:
         """
         Register a function to run on a cron schedule.
@@ -196,16 +196,13 @@ class Scheduler:
     def _run_loop(self):
         """Main scheduler loop."""
         while self._running:
-            now = datetime.now()
             with self._lock:
                 jobs_to_run = [j for j in self.jobs if j.should_run()]
 
             for job in jobs_to_run:
                 # Run each job in its own thread to avoid blocking
                 threading.Thread(
-                    target=job.run,
-                    name=f"job-{job.name}",
-                    daemon=True
+                    target=job.run, name=f"job-{job.name}", daemon=True
                 ).start()
 
             time.sleep(self.check_interval)
@@ -239,9 +236,7 @@ class Scheduler:
 
         self._running = True
         self._thread = threading.Thread(
-            target=self._run_loop,
-            name="scheduler",
-            daemon=True
+            target=self._run_loop, name="scheduler", daemon=True
         )
         self._thread.start()
         print(f"[Scheduler] Started in background with {len(self.jobs)} job(s)")
@@ -260,7 +255,7 @@ class Scheduler:
 
 
 # Convenience function for simple use cases
-_default_scheduler: Optional[Scheduler] = None
+_default_scheduler: Scheduler | None = None
 
 
 def get_scheduler() -> Scheduler:
@@ -274,8 +269,8 @@ def get_scheduler() -> Scheduler:
 def schedule(
     cron_expr: str,
     args: tuple = (),
-    kwargs: Optional[dict] = None,
-    name: Optional[str] = None,
+    kwargs: dict | None = None,
+    name: str | None = None,
 ):
     """
     Decorator to schedule a function with cron syntax.
@@ -289,7 +284,9 @@ def schedule(
         from replyfast.scheduler import get_scheduler
         get_scheduler().start()
     """
+
     def decorator(func: Callable) -> Callable:
         get_scheduler().register(cron_expr, func, args, kwargs, name)
         return func
+
     return decorator

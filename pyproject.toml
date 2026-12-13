@@ -1,6 +1,6 @@
 [project]
 name = "replyfast"
-version = "0.4.0"
+version = "0.5.0"
 description = "Signal messaging library for Python using Presage (Rust)"
 readme = "README.md"
 authors = [
@@ -19,6 +19,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Programming Language :: Python :: Implementation :: CPython",
     "Topic :: Communications :: Chat",
     "Topic :: Security :: Cryptography",
@@ -32,27 +33,29 @@ qrcode = [
     "qrcode>=8.2",
 ]
 scheduler = [
-    "croniter>=6.2.4",
+    "croniter>=7.0.0",
 ]
 all = [
     "qrcode>=8.2",
-    "croniter>=6.2.4",
+    "croniter>=7.0.0",
 ]
 dev = [
-    "maturin>=1.14.1",
-    "ruff==0.16.2",
-    "croniter>=6.2.4",
+    "maturin>=1.16.0,<2.0",
+    "ruff==0.17.7",
+    "croniter>=7.0.0",
 ]
 
 [build-system]
-requires = ["maturin>=1.0,<2.0"]
+requires = ["maturin>=1.16.0,<2.0"]
 build-backend = "maturin"
 
 [tool.maturin]
-features = ["pyo3/extension-module"]
 python-source = "python"
 module-name = "replyfast._replyfast"
-include = ["LICENSE"]
+include = [
+    "LICENSE",
+    { path = "compat/libsqlite3-sys/**/*", format = "sdist" },
+]
 
 [tool.scriv]
 version = "literal: pyproject.toml: project.version"
