@@ -13,6 +13,13 @@ uv pip install replyfast[qrcode]     # For QR code display
 uv pip install replyfast[all]        # Everything
 ```
 
+## Upgrading from 0.4.0
+
+ReplyFast 0.5.0 updates Presage and the underlying Signal library. Presage
+migrates the local database when it opens the store. Stop the client and
+back up the entire data directory before upgrading. Keep that backup if
+you need to go back to 0.4.0.
+
 ## Contents
 
 - [Quick Start](#quick-start)
@@ -36,9 +43,11 @@ from replyfast import SignalClient
 # Create client
 client = SignalClient("./data")
 
+
 # Link as secondary device (first time only)
 def on_url(url):
     print(f"Scan this QR code with Signal app: {url}")
+
 
 client.link_device_sync("MyDevice", on_url)
 
@@ -50,6 +59,7 @@ contact = client.find_contact_by_phone_sync("+1234567890")
 if contact:
     client.send_message_sync(contact.uuid, "Hello!")
 
+
 # Receive messages
 def on_message(msg):
     if msg.is_queue_empty:
@@ -58,6 +68,7 @@ def on_message(msg):
 
     print(f"From: {msg.sender}, Body: {msg.body}")
     return True  # Return True to continue, False to stop
+
 
 client.receive_messages_sync(on_message)
 ```
@@ -122,16 +133,19 @@ from replyfast import SignalClient, Scheduler
 client = SignalClient("./data")
 scheduler = Scheduler()
 
+
 # Define scheduled task
 def periodic_task():
     client.send_message_sync("recipient-uuid", "Scheduled message!")
+
 
 # Register jobs before starting
 scheduler.register(
     "*/5 * * * *",  # Every 5 minutes
     periodic_task,
-    name="periodic-task"
+    name="periodic-task",
 )
+
 
 # Message handler that starts scheduler after sync
 def on_message(msg):
@@ -146,6 +160,7 @@ def on_message(msg):
         # Handle commands here
 
     return True
+
 
 # Run with reconnection loop for long-running bots
 reconnect_delay = 5
@@ -174,15 +189,17 @@ from replyfast import SignalClient, Scheduler
 client = SignalClient("./data")
 scheduler = Scheduler()
 
+
 def send_greeting():
     contact = client.find_contact_by_phone_sync("+1234567890")
     if contact:
         client.send_message_sync(contact.uuid, "Good morning!")
 
+
 scheduler.register(
     "0 9 * * *",  # cron: minute hour day month weekday
     send_greeting,
-    name="morning-greeting"
+    name="morning-greeting",
 )
 
 # Run scheduler (blocking)
@@ -217,9 +234,11 @@ Examples:
 ```python
 from replyfast import schedule, get_scheduler
 
+
 @schedule("0 9 * * *")
 def daily_task():
     print("Runs every day at 9 AM")
+
 
 get_scheduler().start()
 ```
@@ -262,7 +281,9 @@ Demonstrates:
 ## Requirements
 
 - Python 3.10+
-- Rust toolchain (for building from source)
+- For source builds, install stable Rust, a C compiler, and the Protocol Buffers
+  compiler (`protoc`). Linux also needs OpenSSL development headers and
+  `pkg-config`.
 
 ## License
 

@@ -1,6 +1,6 @@
 [package]
 name = "replyfast"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "Signal messaging library for Python using Presage"
 authors = ["Kushal Das <mail@kushaldas.in>"]
@@ -13,7 +13,7 @@ name = "replyfast"
 crate-type = ["cdylib"]
 
 [dependencies]
-pyo3-async-runtimes = { version = "0.29", features = ["tokio-runtime"] }
+pyo3-async-runtimes = { version = "0.30", features = ["tokio-runtime"] }
 presage = { git = "https://github.com/whisperfish/presage" }
 presage-store-sqlite = { git = "https://github.com/whisperfish/presage" }
 tokio = { version = "1", features = ["full"] }
@@ -21,9 +21,14 @@ futures = "0.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
-base64 = "0.22"
-signal-hook = "0.3"
+base64 = "0.23"
+signal-hook = "0.4"
 
 [dependencies.pyo3]
-version = "0.29"
-features = ["abi3-py310", "extension-module"]
+version = "0.30"
+features = ["abi3-py310"]
+
+# Presage still requests 0.36. Forward its SQLCipher feature to SQLx's
+# patched SQLite build until presage-store-sqlite accepts 0.40 or newer.
+[patch.crates-io]
+libsqlite3-sys = { path = "compat/libsqlite3-sys" }

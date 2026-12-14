@@ -88,12 +88,8 @@ def main():
         else:
             print("No usable registration found in", args.data_dir)
 
-        print(
-            "\nRe-registering moves the existing store aside and links a new device."
-        )
-        print(
-            "Remove the old device first: Signal app -> Settings -> Linked Devices."
-        )
+        print("\nRe-registering moves the existing store aside and links a new device.")
+        print("Remove the old device first: Signal app -> Settings -> Linked Devices.")
 
         if not args.yes:
             answer = input("\nContinue? [y/N]: ").strip().lower()
@@ -146,7 +142,7 @@ def link_device(client):
         client.link_device_sync(device_name, on_url)
         print("\nDevice linked successfully!")
         print("You can now use ReplyFast to send and receive messages.")
-    except Exception as e:
+    except RuntimeError as e:
         print(f"\nLinking failed: {e}")
         sys.exit(1)
 
